@@ -14,12 +14,76 @@
 
 package recipe
 
-// InferenceGatewayOverrideKey is the ComponentRef.Overrides key under which a
-// component declares itself as the recipe's inference gateway for the
-// validators (the inference-gateway conformance check and the performance
-// validator's gateway-epp mode). The value is
-// a mapping of gatewayClass (required), gateway (the Gateway object's name,
-// default inference-gateway) and dataPlane (service-endpoints or
-// gateway-address); pkg/validator/v1 parses it. Like every override it is
-// merged into the component's values, so the chart sees it as a top-level key.
+import (
+	"fmt"
+
+	"aicr.run/pkg/deprecation"
+	"aicr.run/pkg/errors"
+)
+
+// The values of InferenceGatewayConfig.DataPlane.
+const (
+	InferenceGatewayDataPlaneServiceEndpoints = "service-endpoints"
+	InferenceGatewayDataPlaneGatewayAddress   = "gateway-address"
+)
+
+// InferenceGatewayConfig declares a component as the recipe's inference
+// gateway for the validators (the inference-gateway conformance check and the
+// performance validator's gateway-epp mode). A registry entry carries it and
+// recipe resolution copies it onto the component's ComponentRef;
+// pkg/validator/v1 resolves it into a profile. It is never merged into the
+// component's chart values.
+type InferenceGatewayConfig struct {
+	// GatewayClass is the GatewayClass that programs the Gateway. A registry
+	// entry must set it.
+	GatewayClass string `json:"gatewayClass,omitempty" yaml:"gatewayClass,omitempty"`
+
+	// Gateway is the Gateway object's name. Empty means inference-gateway.
+	Gateway string `json:"gateway,omitempty" yaml:"gateway,omitempty"`
+
+	// DataPlane names how the validators confirm the data plane is serving:
+	// service-endpoints or gateway-address. Empty means service-endpoints.
+	DataPlane string `json:"dataPlane,omitempty" yaml:"dataPlane,omitempty"`
+}
+
+// InferenceGatewayOverrideKey is the ComponentRef.Overrides key that declared
+// an inference gateway before the registry's inferenceGateway field did. The
+// value is a mapping with the fields of InferenceGatewayConfig, and
+// pkg/validator/v1 honours it through v1.x. Like every override it is merged
+// into the component's values, so the chart sees it as a top-level key; the
+// key carries no Deprecated marker because recipes use it, not Go callers.
 const InferenceGatewayOverrideKey = "inferenceGateway"
+
+// InferenceGatewayOverrideNotice is the notice owed when a componentRef
+// declares its inference gateway through InferenceGatewayOverrideKey.
+func InferenceGatewayOverrideNotice() deprecation.Notice {
+	return deprecation.Notice{
+		Subject:     "componentRef overrides." + InferenceGatewayOverrideKey,
+		Replacement: "inferenceGateway on the component's registry entry",
+		RemovedIn:   "v2.0.0",
+		Anchor:      "overridesinferencegateway-on-a-componentref",
+	}
+}
+
+// validateInferenceGateway rejects a registry inferenceGateway declaration
+// that names no GatewayClass or an unknown data plane. An absent declaration
+// passes.
+func validateInferenceGateway(comp *ComponentConfig) error {
+	declared := comp.InferenceGateway
+	if declared == nil {
+		return nil
+	}
+	if declared.GatewayClass == "" {
+		return errors.New(errors.ErrCodeInvalidRequest,
+			fmt.Sprintf("registry component %q: inferenceGateway.gatewayClass is required", comp.Name))
+	}
+	switch declared.DataPlane {
+	case "", InferenceGatewayDataPlaneServiceEndpoints, InferenceGatewayDataPlaneGatewayAddress:
+		return nil
+	default:
+		return errors.New(errors.ErrCodeInvalidRequest,
+			fmt.Sprintf("registry component %q: inferenceGateway.dataPlane %q is not one of %q, %q",
+				comp.Name, declared.DataPlane,
+				InferenceGatewayDataPlaneServiceEndpoints, InferenceGatewayDataPlaneGatewayAddress))
+	}
+}

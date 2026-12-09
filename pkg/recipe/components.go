@@ -140,6 +140,10 @@ type ComponentConfig struct {
 	// HealthCheck defines custom health check configuration for this component.
 	HealthCheck HealthCheckConfig `yaml:"healthCheck,omitempty"`
 
+	// InferenceGateway declares this component as an inference gateway. Nil
+	// means it is not one.
+	InferenceGateway *InferenceGatewayConfig `yaml:"inferenceGateway,omitempty"`
+
 	// Upgrades references this component's transition records (ADR-021).
 	Upgrades UpgradesConfig `yaml:"upgrades,omitempty"`
 
@@ -679,6 +683,9 @@ func loadComponentRegistryFor(provider DataProvider) (*ComponentRegistry, error)
 		if err := validateArgoCDSyncRetry(comp); err != nil {
 			return nil, err
 		}
+		if err := validateInferenceGateway(comp); err != nil {
+			return nil, err
+		}
 	}
 
 	if errs := registry.validateTelemetry(); len(errs) > 0 {
@@ -965,6 +972,9 @@ func (r *ComponentRegistry) Validate() []error {
 	// is held to the identical contract rather than only the file-loaded path.
 	for i := range r.Components {
 		if err := validateMixinSafeOverridePaths(&r.Components[i]); err != nil {
+			errs = append(errs, err)
+		}
+		if err := validateInferenceGateway(&r.Components[i]); err != nil {
 			errs = append(errs, err)
 		}
 	}
