@@ -27,7 +27,7 @@ import (
 func TestResolveInferenceGatewayProfile(t *testing.T) {
 	declared := recipe.ComponentRef{
 		Name: "example-gateway", Namespace: "example-gateway-system",
-		Overrides: map[string]any{recipe.InferenceGatewayOverrideKey: map[string]any{"gatewayClass": "example-gateway-class"}},
+		InferenceGateway: &recipe.InferenceGatewayConfig{GatewayClass: "example-gateway-class"},
 	}
 	tests := []struct {
 		name      string

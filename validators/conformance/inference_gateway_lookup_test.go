@@ -38,8 +38,8 @@ import (
 func TestCheckInferenceGateway_ReadErrors(t *testing.T) {
 	const ns = "edge-system"
 	profile := &validators.InferenceGatewayProfile{Component: "edge", GatewayClass: testGatewayClass, GatewayName: "inference-gateway", Namespace: ns}
-	ref := recipe.ComponentRef{Name: "edge", Namespace: ns, Overrides: map[string]any{
-		recipe.InferenceGatewayOverrideKey: map[string]any{"gatewayClass": testGatewayClass, "dataPlane": "gateway-address"},
+	ref := recipe.ComponentRef{Name: "edge", Namespace: ns, InferenceGateway: &recipe.InferenceGatewayConfig{
+		GatewayClass: testGatewayClass, DataPlane: "gateway-address",
 	}}
 	crds := []string{
 		"gateways.gateway.networking.k8s.io",

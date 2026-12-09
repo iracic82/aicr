@@ -15,12 +15,20 @@
 package v1
 
 import (
+	"bytes"
+	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"aicr.run/pkg/deprecation"
 	"aicr.run/pkg/errors"
 	"aicr.run/pkg/errors/errorstest"
 	"aicr.run/pkg/recipe"
+	"aicr.run/pkg/recipe/providertest"
+	"aicr.run/pkg/serializer"
+	"gopkg.in/yaml.v3"
 )
 
 func declareInferenceGateway(fields map[string]any) map[string]any {
@@ -34,7 +42,11 @@ func TestResolveInferenceGatewayProfile(t *testing.T) {
 	}
 	exampleDeclared := recipe.ComponentRef{
 		Name: "example-gateway", Namespace: "example-gateway-system",
-		Overrides: declareInferenceGateway(map[string]any{"gatewayClass": "example-gateway-class", "dataPlane": "gateway-address"}),
+		InferenceGateway: &recipe.InferenceGatewayConfig{GatewayClass: "example-gateway-class", DataPlane: "gateway-address"},
+	}
+	example := InferenceGatewayProfile{
+		Component: "example-gateway", GatewayClass: "example-gateway-class", GatewayName: "inference-gateway",
+		Namespace: "example-gateway-system", Probe: GatewayProbeGatewayAddress,
 	}
 
 	tests := []struct {
@@ -58,10 +70,101 @@ func TestResolveInferenceGatewayProfile(t *testing.T) {
 		{
 			name: "declared gateway with the address probe",
 			refs: []recipe.ComponentRef{exampleDeclared},
+			want: &example,
+		},
+		{
+			name: "declaration renames the Gateway object",
+			refs: []recipe.ComponentRef{{
+				Name: "edge", Namespace: "edge-system",
+				InferenceGateway: &recipe.InferenceGatewayConfig{GatewayClass: "edge-class", Gateway: "edge-gateway"},
+			}},
 			want: &InferenceGatewayProfile{
-				Component: "example-gateway", GatewayClass: "example-gateway-class", GatewayName: "inference-gateway",
-				Namespace: "example-gateway-system", Probe: GatewayProbeGatewayAddress,
+				Component: "edge", GatewayClass: "edge-class", GatewayName: "edge-gateway",
+				Namespace: "edge-system", Probe: GatewayProbeServiceEndpoints,
 			},
+		},
+		{
+			// What a recipe resolved against the embedded registry carries.
+			name: "agentgateway with its registry declaration",
+			refs: []recipe.ComponentRef{{
+				Name: "agentgateway", Namespace: "agentgateway-system",
+				InferenceGateway: &recipe.InferenceGatewayConfig{
+					GatewayClass: "agentgateway", Gateway: "inference-gateway", DataPlane: "service-endpoints",
+				},
+			}},
+			want: &agentgateway,
+		},
+		{
+			name: "declaration on agentgateway changes one field",
+			refs: []recipe.ComponentRef{{
+				Name: "agentgateway", InferenceGateway: &recipe.InferenceGatewayConfig{Gateway: "edge-gateway"},
+			}},
+			want: func() *InferenceGatewayProfile { p := agentgateway; p.GatewayName = "edge-gateway"; return &p }(),
+		},
+		{
+			name: "declaration without gatewayClass",
+			refs: []recipe.ComponentRef{{
+				Name: "example-gateway", Namespace: "example-gateway-system",
+				InferenceGateway: &recipe.InferenceGatewayConfig{DataPlane: "gateway-address"},
+			}},
+			wantErr: "declares inferenceGateway without gatewayClass",
+		},
+		{
+			name: "declaration with an unknown dataPlane",
+			refs: []recipe.ComponentRef{{
+				Name: "example-gateway", Namespace: "example-gateway-system",
+				InferenceGateway: &recipe.InferenceGatewayConfig{GatewayClass: "example-gateway-class", DataPlane: "tcp-dial"},
+			}},
+			wantErr: `: inferenceGateway.dataPlane "tcp-dial" is not one of`,
+		},
+		{
+			name: "declaration with a gateway name that would read as a kubectl flag",
+			refs: []recipe.ComponentRef{{
+				Name: "example-gateway", Namespace: "example-gateway-system",
+				InferenceGateway: &recipe.InferenceGatewayConfig{GatewayClass: "example-gateway-class", Gateway: "--server=http://attacker:8080"},
+			}},
+			wantErr: `: inferenceGateway.gateway "--server=http://attacker:8080" is not a valid Kubernetes name`,
+		},
+		{
+			name: "declaration without a resolved namespace",
+			refs: []recipe.ComponentRef{{
+				Name: "example-gateway", InferenceGateway: &recipe.InferenceGatewayConfig{GatewayClass: "example-gateway-class"},
+			}},
+			wantErr: "no resolved namespace",
+		},
+		{
+			name: "override declares a gateway",
+			refs: []recipe.ComponentRef{{
+				Name: "example-gateway", Namespace: "example-gateway-system",
+				Overrides: declareInferenceGateway(map[string]any{"gatewayClass": "example-gateway-class", "dataPlane": "gateway-address"}),
+			}},
+			want: &example,
+		},
+		{
+			// A recipe written for v1.3.0 that overrides agentgateway's class
+			// now also carries the registry's declaration.
+			name: "override fields replace the declaration's",
+			refs: []recipe.ComponentRef{{
+				Name: "agentgateway", Namespace: "agentgateway-system",
+				InferenceGateway: &recipe.InferenceGatewayConfig{
+					GatewayClass: "agentgateway", Gateway: "edge-gateway", DataPlane: "service-endpoints",
+				},
+				Overrides: declareInferenceGateway(map[string]any{"gatewayClass": "agentgateway-v2"}),
+			}},
+			want: func() *InferenceGatewayProfile {
+				p := agentgateway
+				p.GatewayClass, p.GatewayName = "agentgateway-v2", "edge-gateway"
+				return &p
+			}(),
+		},
+		{
+			name: "an invalid name is reported at the declaration that set it",
+			refs: []recipe.ComponentRef{{
+				Name: "example-gateway", Namespace: "example-gateway-system",
+				InferenceGateway: &recipe.InferenceGatewayConfig{GatewayClass: "example-gateway-class", Gateway: "-edge"},
+				Overrides:        declareInferenceGateway(map[string]any{"gatewayClass": "other-class"}),
+			}},
+			wantErr: `: inferenceGateway.gateway "-edge" is not a valid Kubernetes name`,
 		},
 		{
 			name: "declared gateway renames the Gateway object",
@@ -102,7 +205,14 @@ func TestResolveInferenceGatewayProfile(t *testing.T) {
 				Name: "example-gateway", Namespace: "example-gateway-system",
 				Overrides: declareInferenceGateway(map[string]any{"gatewayClass": "example-gateway-class", "gateway": ""}),
 			}},
-			wantErr: "may not be empty",
+			wantErr: "overrides.inferenceGateway.gateway may not be empty",
+		},
+		{
+			name: "empty gateway class on a built-in",
+			refs: []recipe.ComponentRef{{
+				Name: "agentgateway", Overrides: declareInferenceGateway(map[string]any{"gatewayClass": ""}),
+			}},
+			wantErr: "overrides.inferenceGateway.gatewayClass may not be empty",
 		},
 		{
 			// The evidence collector passes the name to kubectl as a bare
@@ -162,20 +272,24 @@ func TestResolveInferenceGatewayProfile(t *testing.T) {
 			wantErr: `unknown overrides.inferenceGateway key "alpha"`,
 		},
 		{
-			name: "near-miss key is an error, not a chart value",
-			refs: []recipe.ComponentRef{{
-				Name: "example-gateway", Namespace: "example-gateway-system",
-				Overrides: map[string]any{"inference-gateway": map[string]any{"gatewayClass": "example-gateway-class"}},
-			}},
-			wantErr: `override key "inference-gateway" is not recognised`,
+			// A chart's own values may use a key that resembles the
+			// declaration; they are not a claim to be the gateway.
+			name: "a chart value with a similar name is not a declaration",
+			refs: []recipe.ComponentRef{
+				{Name: "third-party", Namespace: "third-party", Overrides: map[string]any{
+					"inference-gateway": map[string]any{"enabled": true},
+					"inference_gateway": "on",
+					"InferenceGateway":  map[string]any{"gatewayClass": "its-own-setting"},
+				}},
+			},
 		},
 		{
-			name: "snake_case near miss is an error too",
-			refs: []recipe.ComponentRef{{
-				Name: "example-gateway", Namespace: "example-gateway-system",
-				Overrides: map[string]any{"inference_gateway": map[string]any{"gatewayClass": "example-gateway-class"}},
+			name: "a chart value with a similar name beside the gateway",
+			refs: []recipe.ComponentRef{exampleDeclared, {
+				Name: "third-party", Namespace: "third-party",
+				Overrides: map[string]any{"inference_gateway": map[string]any{"enabled": true}},
 			}},
-			wantErr: `override key "inference_gateway" is not recognised`,
+			want: &example,
 		},
 		{
 			name: "declaration is not a mapping",
@@ -282,5 +396,225 @@ func TestDefaultInferenceGatewayProfile(t *testing.T) {
 	got.Namespace = "elsewhere"
 	if DefaultInferenceGatewayProfile().Namespace != "agentgateway-system" {
 		t.Error("DefaultInferenceGatewayProfile returned shared state")
+	}
+}
+
+func captureDeprecationNotices(t *testing.T) *[]deprecation.Notice {
+	t.Helper()
+	var notices []deprecation.Notice
+	previous := warnDeprecated
+	warnDeprecated = func(n deprecation.Notice) { notices = append(notices, n) }
+	t.Cleanup(func() { warnDeprecated = previous })
+	return &notices
+}
+
+func TestResolveInferenceGatewayProfile_OverrideDeprecation(t *testing.T) {
+	override := declareInferenceGateway(map[string]any{"gatewayClass": "example-gateway-class"})
+	tests := []struct {
+		name       string
+		refs       []recipe.ComponentRef
+		wantNotice bool
+	}{
+		{
+			name: "registry declaration",
+			refs: []recipe.ComponentRef{{
+				Name: "example-gateway", Namespace: "example-gateway-system",
+				InferenceGateway: &recipe.InferenceGatewayConfig{GatewayClass: "example-gateway-class"},
+			}},
+		},
+		{name: "built-in without a declaration", refs: []recipe.ComponentRef{{Name: "agentgateway"}}},
+		{
+			name:       "override",
+			refs:       []recipe.ComponentRef{{Name: "example-gateway", Namespace: "example-gateway-system", Overrides: override}},
+			wantNotice: true,
+		},
+		{
+			name: "override beside a declaration",
+			refs: []recipe.ComponentRef{{
+				Name: "example-gateway", Namespace: "example-gateway-system", Overrides: override,
+				InferenceGateway: &recipe.InferenceGatewayConfig{GatewayClass: "registry-class"},
+			}},
+			wantNotice: true,
+		},
+		{
+			name: "override on a disabled component",
+			refs: []recipe.ComponentRef{{
+				Name: "example-gateway", Namespace: "example-gateway-system",
+				Overrides: map[string]any{"enabled": false, recipe.InferenceGatewayOverrideKey: override[recipe.InferenceGatewayOverrideKey]},
+			}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			notices := captureDeprecationNotices(t)
+			if _, _, err := ResolveInferenceGatewayProfile(tt.refs); err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if !tt.wantNotice {
+				if len(*notices) != 0 {
+					t.Errorf("notices = %+v, want none", *notices)
+				}
+				return
+			}
+			if len(*notices) != 1 || (*notices)[0] != recipe.InferenceGatewayOverrideNotice() {
+				t.Errorf("notices = %+v, want one %+v", *notices, recipe.InferenceGatewayOverrideNotice())
+			}
+		})
+	}
+}
+
+// A ref without a declaration falls back to the built-in profile, so the
+// built-in and the embedded registry entry must describe the same gateway.
+func TestBuiltinInferenceGatewayMatchesRegistry(t *testing.T) {
+	registry, err := recipe.GetComponentRegistry()
+	if err != nil {
+		t.Fatalf("GetComponentRegistry() error = %v", err)
+	}
+	for name, builtin := range builtinInferenceGatewayProfiles {
+		config := registry.Get(name)
+		if config == nil || config.InferenceGateway == nil {
+			t.Errorf("registry entry %q declares no inferenceGateway", name)
+			continue
+		}
+		ref := recipe.ComponentRef{Name: name}
+		ref.ApplyRegistryDefaults(config)
+		got, found, err := ResolveInferenceGatewayProfile([]recipe.ComponentRef{ref})
+		if err != nil || !found {
+			t.Errorf("%s: found = %v, error = %v", name, found, err)
+			continue
+		}
+		if got != builtin {
+			t.Errorf("%s: registry declares %+v, built-in fallback is %+v", name, got, builtin)
+		}
+		declared := *config.InferenceGateway
+		if declared.GatewayClass != builtin.GatewayClass || declared.Gateway != builtin.GatewayName ||
+			declared.DataPlane != string(builtin.Probe) {
+
+			t.Errorf("%s: registry inferenceGateway = %+v, want every field of the built-in %+v", name, declared, builtin)
+		}
+	}
+}
+
+// inferenceGatewayAfterRoundTrip resolves the gateway from the validation
+// input a validator Job reads for result: the recipe is written and read back
+// in format, as a saved recipe is, then written as EnsureDataConfigMaps writes
+// it and read as the validators read it.
+func inferenceGatewayAfterRoundTrip(t *testing.T, result *recipe.RecipeResult, format serializer.Format) (InferenceGatewayProfile, bool) {
+	t.Helper()
+	var saved bytes.Buffer
+	if err := serializer.NewWriter(format, &saved).Serialize(context.Background(), result); err != nil {
+		t.Fatalf("serialize recipe: %v", err)
+	}
+	loaded, err := recipe.DecodeRecipeResult(saved.Bytes(), format)
+	if err != nil {
+		t.Fatalf("DecodeRecipeResult: %v", err)
+	}
+	input, err := yaml.Marshal(ToValidationInput(loaded))
+	if err != nil {
+		t.Fatalf("marshal validation input: %v", err)
+	}
+	path := filepath.Join(t.TempDir(), "validation.yaml")
+	if err = os.WriteFile(path, input, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	read, err := serializer.FromFile[ValidationInput](path)
+	if err != nil {
+		t.Fatalf("read validation input: %v", err)
+	}
+	profile, found, err := ResolveInferenceGatewayProfile(read.ComponentRefs)
+	if err != nil {
+		t.Fatalf("ResolveInferenceGatewayProfile: %v", err)
+	}
+	return profile, found
+}
+
+func TestInferenceGatewayDeclarationSurvivesRoundTrip(t *testing.T) {
+	const (
+		registry = `apiVersion: aicr.run/v1beta1
+kind: ComponentRegistry
+components:
+  - name: example-gateway
+    displayName: example-gateway
+    class: ops
+    inferenceGateway:
+      gatewayClass: example-gateway-class
+      gateway: edge-gateway
+      dataPlane: gateway-address
+    helm:
+      defaultRepository: https://charts.example.com
+      defaultChart: example-gateway
+      defaultVersion: v1.0.0
+      defaultNamespace: example-gateway-system
+`
+		mixin = `kind: RecipeMixin
+apiVersion: aicr.run/v1beta1
+metadata:
+  name: platform-inference
+spec:
+  componentRefs:
+    - name: gateway-api-crds
+      type: Helm
+      manifestFiles:
+        - components/agentgateway-crds/manifests/gateway-api-crds.yaml
+        - components/agentgateway-crds/manifests/inference-extension-crds.yaml
+
+    - name: example-gateway
+      type: Helm
+      dependencyRefs:
+        - gateway-api-crds
+        - cert-manager
+`
+	)
+	external, err := recipe.NewLayeredDataProvider(recipe.NewEmbeddedDataProvider(recipe.GetEmbeddedFS(), ""),
+		recipe.LayeredProviderConfig{ExternalDir: providertest.WriteDir(t, map[string][]byte{
+			recipe.RegistryFileName:          []byte(registry),
+			"mixins/platform-inference.yaml": []byte(mixin),
+		})})
+	if err != nil {
+		t.Fatalf("NewLayeredDataProvider: %v", err)
+	}
+	t.Cleanup(func() { recipe.EvictCachedRegistry(external) })
+
+	tests := []struct {
+		name    string
+		builder *recipe.Builder
+		want    InferenceGatewayProfile
+	}{
+		{
+			name:    "agentgateway from the embedded registry",
+			builder: recipe.NewBuilder(),
+			want:    DefaultInferenceGatewayProfile(),
+		},
+		{
+			name:    "a new component from an external registry",
+			builder: recipe.NewBuilder(recipe.WithDataProvider(external)),
+			want: InferenceGatewayProfile{
+				Component: "example-gateway", GatewayClass: "example-gateway-class", GatewayName: "edge-gateway",
+				Namespace: "example-gateway-system", Probe: GatewayProbeGatewayAddress,
+			},
+		},
+	}
+	for _, tt := range tests {
+		for _, format := range []serializer.Format{serializer.FormatYAML, serializer.FormatJSON} {
+			t.Run(tt.name+"/"+string(format), func(t *testing.T) {
+				notices := captureDeprecationNotices(t)
+				result, err := tt.builder.BuildFromCriteria(context.Background(),
+					&recipe.Criteria{Service: recipe.CriteriaServiceEKS, Intent: recipe.CriteriaIntentInference})
+				if err != nil {
+					t.Fatalf("BuildFromCriteria() error = %v", err)
+				}
+				ref := result.GetComponentRef(tt.want.Component)
+				if ref == nil || ref.InferenceGateway == nil {
+					t.Fatalf("%s ref = %+v, want it to carry the registry's inferenceGateway", tt.want.Component, ref)
+				}
+				got, found := inferenceGatewayAfterRoundTrip(t, result, format)
+				if !found || got != tt.want {
+					t.Errorf("profile = %+v (found %v), want %+v", got, found, tt.want)
+				}
+				if len(*notices) != 0 {
+					t.Errorf("notices = %+v, want none for a registry declaration", *notices)
+				}
+			})
+		}
 	}
 }

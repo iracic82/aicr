@@ -651,11 +651,9 @@ func TestCheckInferenceGateway(t *testing.T) {
 		"inferencepools.inference.networking.k8s.io",
 	}
 	declare := func(dataPlane string) recipe.ComponentRef {
-		fields := map[string]any{"gatewayClass": class}
-		if dataPlane != "" {
-			fields["dataPlane"] = dataPlane
-		}
-		return recipe.ComponentRef{Name: "edge", Namespace: ns, Overrides: map[string]any{recipe.InferenceGatewayOverrideKey: fields}}
+		return recipe.ComponentRef{Name: "edge", Namespace: ns, InferenceGateway: &recipe.InferenceGatewayConfig{
+			GatewayClass: class, DataPlane: dataPlane,
+		}}
 	}
 	profile := &validators.InferenceGatewayProfile{Component: "edge", GatewayClass: class, GatewayName: gateway, Namespace: ns}
 	programmed := func(status string) *unstructured.Unstructured {
@@ -679,7 +677,7 @@ func TestCheckInferenceGateway(t *testing.T) {
 		},
 		{
 			name:    "malformed declaration is an error, not a skip",
-			refs:    []recipe.ComponentRef{{Name: "edge", Namespace: ns, Overrides: map[string]any{recipe.InferenceGatewayOverrideKey: map[string]any{"dataPlane": "gateway-address"}}}},
+			refs:    []recipe.ComponentRef{{Name: "edge", Namespace: ns, InferenceGateway: &recipe.InferenceGatewayConfig{DataPlane: "gateway-address"}}},
 			wantErr: "without gatewayClass", wantCode: errors.ErrCodeInvalidRequest,
 		},
 		{

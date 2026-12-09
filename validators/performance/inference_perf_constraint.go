@@ -2624,7 +2624,7 @@ func inferenceGatewayProfile(ctx *validators.Context) (validators.InferenceGatew
 	if ctx != nil && ctx.ValidationInput != nil && len(ctx.ValidationInput.ComponentRefs) > 0 {
 		return validators.InferenceGatewayProfile{}, errors.New(errors.ErrCodeInvalidRequest,
 			"inference-routing-mode gateway-epp requires an enabled inference gateway component in the recipe "+
-				"(agentgateway, or a componentRef declaring overrides.inferenceGateway); none is declared")
+				"(agentgateway, or a component whose registry entry declares inferenceGateway); none is declared")
 	}
 	return validators.DefaultInferenceGatewayProfile(), nil
 }

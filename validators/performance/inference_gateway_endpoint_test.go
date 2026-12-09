@@ -35,10 +35,10 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 )
 
-func addressGatewayRef(fields map[string]any) recipe.ComponentRef {
+func addressGatewayRef(declared recipe.InferenceGatewayConfig) recipe.ComponentRef {
 	return recipe.ComponentRef{
 		Name: "edge", Namespace: "edge-system",
-		Overrides: map[string]any{recipe.InferenceGatewayOverrideKey: fields},
+		InferenceGateway: &declared,
 	}
 }
 
@@ -67,7 +67,7 @@ func newAddressGatewayClient(t *testing.T, gw *unstructured.Unstructured) *dynam
 }
 
 func TestResolveGatewayEndpoint_AddressProbe(t *testing.T) {
-	declared := addressGatewayRef(map[string]any{"gatewayClass": "edge-class", "dataPlane": "gateway-address"})
+	declared := addressGatewayRef(recipe.InferenceGatewayConfig{GatewayClass: "edge-class", DataPlane: "gateway-address"})
 	ip := []any{map[string]any{"type": "IPAddress", "value": "172.16.100.12"}}
 	tests := []struct {
 		name     string
@@ -145,7 +145,7 @@ func TestResolveGatewayEndpoint_AddressProbe(t *testing.T) {
 		},
 		{
 			name:     "malformed declaration is an error, not a fallback",
-			refs:     []recipe.ComponentRef{addressGatewayRef(map[string]any{"dataPlane": "gateway-address"})},
+			refs:     []recipe.ComponentRef{addressGatewayRef(recipe.InferenceGatewayConfig{DataPlane: "gateway-address"})},
 			wantErr:  "without gatewayClass",
 			wantCode: errors.ErrCodeInvalidRequest,
 		},
@@ -195,7 +195,7 @@ func TestResolveGatewayEndpoint_ServiceProbe(t *testing.T) {
 	}
 	renamed := recipe.ComponentRef{
 		Name: "agentgateway", Namespace: "gw-system",
-		Overrides: map[string]any{recipe.InferenceGatewayOverrideKey: map[string]any{"gateway": "edge-gateway"}},
+		InferenceGateway: &recipe.InferenceGatewayConfig{Gateway: "edge-gateway"},
 	}
 	tests := []struct {
 		name     string
@@ -219,7 +219,7 @@ func TestResolveGatewayEndpoint_ServiceProbe(t *testing.T) {
 		},
 		{
 			name:     "frontend-routed run ignores a malformed gateway declaration",
-			refs:     []recipe.ComponentRef{addressGatewayRef(map[string]any{"dataPlane": "gateway-address"})},
+			refs:     []recipe.ComponentRef{addressGatewayRef(recipe.InferenceGatewayConfig{DataPlane: "gateway-address"})},
 			services: []runtime.Object{svc("bench", inferenceDeploymentName+"-frontend", 8000)},
 			mode:     inferenceRoutingModeDynamoRouter,
 			want:     "http://" + inferenceDeploymentName + "-frontend.bench.svc:8000",
@@ -280,7 +280,7 @@ func TestHTTPRouteTemplateAttachesToProfileGateway(t *testing.T) {
 // whose targeted listener keeps allowedRoutes Same beside one that allows All
 // would pass the Accepted wait and fail minutes later as a readiness timeout.
 func TestGatewayAddressTargetPinsTheListener(t *testing.T) {
-	ref := addressGatewayRef(map[string]any{"gatewayClass": "edge-class", "dataPlane": "gateway-address"})
+	ref := addressGatewayRef(recipe.InferenceGatewayConfig{GatewayClass: "edge-class", DataPlane: "gateway-address"})
 	gw := addressGateway(
 		[]any{map[string]any{"type": "IPAddress", "value": "172.16.100.12"}},
 		[]any{
@@ -328,7 +328,7 @@ func TestGatewayAddressTargetPinsTheListener(t *testing.T) {
 // an address-backed Gateway the benchmark cannot use is reported before the
 // namespace, model cache and workload are created.
 func TestDeployInferenceWorkload_GatewayAddressFailsBeforeProvisioning(t *testing.T) {
-	ref := addressGatewayRef(map[string]any{"gatewayClass": "edge-class", "dataPlane": "gateway-address"})
+	ref := addressGatewayRef(recipe.InferenceGatewayConfig{GatewayClass: "edge-class", DataPlane: "gateway-address"})
 	gw := addressGateway(
 		[]any{map[string]any{"type": "IPAddress", "value": "172.16.100.12"}},
 		[]any{map[string]any{"name": "tls", "protocol": "HTTPS", "port": int64(443)}})
@@ -353,7 +353,7 @@ func TestDeployInferenceWorkload_GatewayAddressFailsBeforeProvisioning(t *testin
 // publish its address while the workload deploys, and the endpoint read after
 // the workload is ready still requires it.
 func TestGatewayAddressTarget_AddressNotYetPublished(t *testing.T) {
-	ref := addressGatewayRef(map[string]any{"gatewayClass": "edge-class", "dataPlane": "gateway-address"})
+	ref := addressGatewayRef(recipe.InferenceGatewayConfig{GatewayClass: "edge-class", DataPlane: "gateway-address"})
 	gw := addressGateway(nil, []any{map[string]any{"name": "open", "protocol": "HTTP", "port": int64(8080)}})
 	vctx := &validators.Context{
 		Ctx: context.Background(), DynamicClient: newAddressGatewayClient(t, gw),
