@@ -142,7 +142,7 @@ func (p InferenceGatewayProfile) IsProxyName(name string) bool {
 // attach to. A malformed declaration is an error, not a fallback: the recipe
 // claims a gateway it cannot describe.
 //
-// A ref that declares recipe.InferenceGatewayOverrideKey is honoured through
+// A ref that declares recipe.InferenceGatewayOverrideKey is still read through
 // v1.x with a deprecation warning. Its fields replace the declaration's, as
 // they replaced a built-in's before the registry carried the declaration.
 func ResolveInferenceGatewayProfile(refs []recipe.ComponentRef) (profile InferenceGatewayProfile, found bool, err error) {

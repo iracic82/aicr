@@ -74,10 +74,14 @@ func (c *InferenceGatewayConfig) mergedOver(base *InferenceGatewayConfig) *Infer
 // InferenceGatewayOverrideKey is the ComponentRef.Overrides key that declared
 // an inference gateway before the registry's inferenceGateway field did. The
 // value is a mapping with the fields of InferenceGatewayConfig, and
-// pkg/validator/v1 honours it through v1.x. Like every override it is merged
+// pkg/validator/v1 reads it through v1.x. Like every override it is merged
 // into the component's values, so the chart sees it as a top-level key; the
 // key carries no Deprecated marker because recipes use it, not Go callers.
 const InferenceGatewayOverrideKey = "inferenceGateway"
+
+// inferenceGatewayOverrideRemovedIn is the release that stops reading
+// InferenceGatewayOverrideKey as a declaration.
+const inferenceGatewayOverrideRemovedIn = "v2.0.0"
 
 // InferenceGatewayOverrideNotice is the notice owed when a componentRef
 // declares its inference gateway through InferenceGatewayOverrideKey.
@@ -85,7 +89,7 @@ func InferenceGatewayOverrideNotice() deprecation.Notice {
 	return deprecation.Notice{
 		Subject:     "componentRef overrides." + InferenceGatewayOverrideKey,
 		Replacement: "inferenceGateway on the component's registry entry",
-		RemovedIn:   "v2.0.0",
+		RemovedIn:   inferenceGatewayOverrideRemovedIn,
 		Anchor:      "overridesinferencegateway-on-a-componentref",
 	}
 }
