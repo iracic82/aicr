@@ -416,6 +416,7 @@ func TestOpenAPIBundleContract(t *testing.T) {
 		"expectedResources":  "array",
 		"healthCheckAsserts": "string",
 		"healthCheckSkip":    "boolean",
+		"inferenceGateway":   "object",
 	}
 	recipeResponseBase := openAPIObjectAt(t, schemas, "RecipeResponseBase")
 	componentProperties := openAPIObjectAt(t, recipeResponseBase,

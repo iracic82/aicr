@@ -2097,6 +2097,23 @@ components:
               healthCheckSkip:
                 type: boolean
                 description: Whether registry health-check assertion hydration is skipped
+              inferenceGateway:
+                type: object
+                description: >-
+                  Declares the component as the recipe's inference gateway for
+                  the validators. Hydrated from the component's registry entry.
+                properties:
+                  gatewayClass:
+                    type: string
+                    description: The GatewayClass that programs the Gateway
+                  gateway:
+                    type: string
+                    description: The Gateway object's name; inference-gateway when absent
+                  dataPlane:
+                    type: string
+                    description: >-
+                      How the validators confirm the data plane is serving:
+                      service-endpoints (also when absent) or gateway-address
           description: >-
             List of component references. Deployment order is not per-ref; it is
             the top-level `deploymentOrder` array.
@@ -2311,6 +2328,7 @@ components:
                     - expectedResources
                     - healthCheckAsserts
                     - healthCheckSkip
+                    - inferenceGateway
                 properties:
                   expectedResources:
                     type: array
@@ -2467,6 +2485,7 @@ components:
                     - expectedResources
                     - healthCheckAsserts
                     - healthCheckSkip
+                    - inferenceGateway
                 properties:
                   expectedResources:
                     type: array
