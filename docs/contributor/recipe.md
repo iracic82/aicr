@@ -141,6 +141,7 @@ components:
 | `sharedStorageClassPaths` | []string | no | Helm value paths where `--shared-storage-class` is written for shared filesystem PVCs |
 | `validations` | []`ComponentValidationConfig` | no | Bundle-time validation checks (function, severity, conditions, message) |
 | `healthCheck.assertFile` | string | **yes** | Chainsaw assert YAML (relative to data dir) consumed by `aicr validate --phase deployment` (runtime — #1220) and by `make check-health` locally. Content is restricted to the read-only `assert` / `error` operation allowlist. Enforced at PR time by `pkg/recipe.TestComponentRegistry_RequiresHealthCheck` (every component must declare a path) and `pkg/chainsaw.TestValidateTestReadOnly_RegistryContent` (every declared path must pass the allowlist) — see #1223. |
+| `inferenceGateway` | `InferenceGatewayConfig` | no | Declares the component as an inference gateway for the validators: `gatewayClass` (required), `gateway` (the Gateway name, default `inference-gateway`) and `dataPlane` (`service-endpoints`, the default, or `gateway-address`). Copied onto the resolved `componentRef`, never into chart values. See [Declaring the inference gateway](../integrator/data-extension.md#declaring-the-inference-gateway). |
 | `upgrades.file` | string | no | Path to a `ComponentUpgrades` transition record (relative to data dir, e.g. `components/nodewright-operator/upgrades.yaml`), ADR-021. Empty means the component has no transition records. See [Transition records](#transition-records) below. |
 | `mixinSafeOverridePaths` | []string | no | Exact dotted value paths a `RecipeMixin` may set on this component via `Overrides` (see [Mixin Composition](#mixin-composition)). Empty (the default) means the component hasn't opted in: a mixin introducing it fresh keeps unrestricted `valuesFile`/`overrides`, but once it's already in the chain every mixin `Overrides` path is rejected. Non-empty, a mixin introducing it fresh sets no `valuesFile` and only listed paths; for `dynamo-platform` that only warns until v2.0.0 ([Deprecations](../user/deprecations.md#mixins-that-introduce-dynamo-platform-with-a-values-file-or-other-overrides)). Entries must be exact leaf paths — an ancestor/descendant pair is rejected at registry load |
 | `telemetry` | `TelemetryConfig` | no | Runtime metrics contract (ADR-026): a consumer declares `promql.monitorsFrom` and `promql.series`; the runtime Prometheus server declares `promqlServer` value paths the bundler fills. See [Runtime metrics declarations](../integrator/recipe-development.md#runtime-metrics-declarations) |
@@ -439,7 +440,7 @@ an overlay composes at most one of them.
   `preManifestFiles`, `dependencyRefs`. Setting any of `chart`,
   `type`, `source`, `version`, `tag`, `path`, `valuesFile`,
   `patches`, `cleanup`, `expectedResources`,
-  `healthCheckAsserts`, or `healthCheckSkip` is rejected at compose time — those fields
+  `healthCheckAsserts`, `healthCheckSkip`, or `inferenceGateway` is rejected at compose time — those fields
   silently override the chain's chosen chart, so the resolver names
   the offending field and refuses to merge (see ADR-005 "Silent
   constraint override" mitigation).
@@ -843,6 +844,7 @@ externally-visible product. Fields beyond `ComponentRefs` and
 | `PreManifestFiles` | Manifest files to bundle at sync-wave N-1 (before primary chart) — e.g., a Namespace with PSS labels the chart pods need. Additive merge, dedup; `..` segments rejected at load. |
 | `ExpectedResources` | List of `{Kind, Name, Namespace}` the deployment phase validator asserts exist. Overlay wholesale-replaces. |
 | `HealthCheckAsserts` | Raw Chainsaw assert YAML loaded from the registry's `healthCheck.assertFile`; overlay wins if set. |
+| `InferenceGateway` | Declares the component as the recipe's inference gateway (`gatewayClass`, `gateway`, `dataPlane`). Filled field by field from the registry entry's `inferenceGateway`; a field an overlay sets wins. |
 | `Cleanup` | Bundler uninstalls this component after validation (used for ephemeral validators like `nccl-doctor`). |
 
 ## Adding a Recipe

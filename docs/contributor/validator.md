@@ -350,7 +350,19 @@ tolerations do not apply to it. The Dynamo path records the existing
 
 `inference-gateway` reads the recipe's Gateway once (profile from
 `pkg/validator/v1.ResolveInferenceGatewayProfile`) and hands it to the
-data-plane, exposure and traffic steps. The traffic phase
+data-plane, exposure and traffic steps. The resolver reads the
+`inferenceGateway` field of each enabled `componentRef`, which recipe
+resolution fills from the component's registry entry
+(`ComponentConfig.InferenceGateway`). It applies three sources in order, each
+replacing the fields the one before it set: the built-in agentgateway profile
+in `pkg/validator/v1/inference_gateway.go`, for an `agentgateway` ref that
+carries no declaration (a validation input written by an earlier release, or a
+`--data` registry that replaces the entry); the ref's `inferenceGateway`
+field; and the deprecated `overrides.inferenceGateway` key, which logs a
+warning and is removed in v2.0.0.
+`TestBuiltinInferenceGatewayMatchesRegistry` keeps the built-in profile equal
+to the `agentgateway` entry in `recipes/registry.yaml`, so change both
+together. The traffic phase
 (`validators/conformance/inference_gateway_traffic.go`) mirrors the upstream
 `TestGatewayAPIInference` with one difference: the HTTPRoute attaches to the
 recipe's Gateway across namespaces instead of a Gateway the test creates, so
