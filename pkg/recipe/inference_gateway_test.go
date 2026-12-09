@@ -216,8 +216,8 @@ func TestMergeComponentRef_InferenceGateway(t *testing.T) {
 		{name: "base set, overlay unset preserves", base: base, want: base},
 		{
 			name:    "overlay alone",
-			overlay: &InferenceGatewayConfig{GatewayClass: "overlay-class"},
-			want:    &InferenceGatewayConfig{GatewayClass: "overlay-class"},
+			overlay: &InferenceGatewayConfig{GatewayClass: "overlay-class", Gateway: "overlay-gateway"},
+			want:    &InferenceGatewayConfig{GatewayClass: "overlay-class", Gateway: "overlay-gateway"},
 		},
 		{
 			name:    "overlay fields win, the rest are kept",
