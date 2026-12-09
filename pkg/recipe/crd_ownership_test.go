@@ -1262,6 +1262,8 @@ components:
   - name: example-gateway
     displayName: example-gateway
     class: ops
+    inferenceGateway:
+      gatewayClass: example-gateway-class
     helm:
       defaultRepository: https://charts.example.com
       defaultChart: example-gateway
@@ -1282,9 +1284,6 @@ spec:
 
     - name: example-gateway
       type: Helm
-      overrides:
-        inferenceGateway:
-          gatewayClass: example-gateway-class
       dependencyRefs:
         - gateway-api-crds
         - cert-manager
@@ -1326,8 +1325,12 @@ spec:
 	if gateway == nil || !slices.Contains(gateway.DependencyRefs, "gateway-api-crds") {
 		t.Fatalf("example-gateway ref = %+v, want it to depend on gateway-api-crds", gateway)
 	}
-	if _, declared := gateway.Overrides["inferenceGateway"]; !declared {
-		t.Errorf("example-gateway overrides = %v, want the inferenceGateway declaration", gateway.Overrides)
+	want := InferenceGatewayConfig{GatewayClass: "example-gateway-class"}
+	if gateway.InferenceGateway == nil || *gateway.InferenceGateway != want {
+		t.Errorf("example-gateway InferenceGateway = %+v, want the registry's declaration %+v", gateway.InferenceGateway, want)
+	}
+	if len(gateway.Overrides) != 0 {
+		t.Errorf("example-gateway overrides = %v, want the declaration kept out of the chart values", gateway.Overrides)
 	}
 }
 

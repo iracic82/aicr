@@ -238,6 +238,11 @@ type ComponentRef struct {
 	// opt out without re-declaring the assert content inline via
 	// HealthCheckAsserts.
 	HealthCheckSkip bool `json:"healthCheckSkip,omitempty" yaml:"healthCheckSkip,omitempty"`
+
+	// InferenceGateway declares this component as the recipe's inference
+	// gateway. ApplyRegistryDefaults fills each field left empty from the
+	// registry entry's declaration. Nil means the component declares none.
+	InferenceGateway *InferenceGatewayConfig `json:"inferenceGateway,omitempty" yaml:"inferenceGateway,omitempty"`
 }
 
 // IsEnabled returns whether this component is enabled for deployment.
@@ -314,6 +319,11 @@ func (ref *ComponentRef) ApplyRegistryDefaults(config *ComponentConfig) {
 	// anti-pattern in CLAUDE.md).
 	if len(ref.ManifestFiles) == 0 && len(config.ManifestFiles) > 0 {
 		ref.ManifestFiles = currentRegistryManifests(config.Name, config.ManifestFiles)
+	}
+
+	ref.InferenceGateway = ref.InferenceGateway.mergedOver(config.InferenceGateway)
+	if _, overridden := ref.Overrides[InferenceGatewayOverrideKey]; overridden {
+		warnDeprecated(InferenceGatewayOverrideNotice())
 	}
 
 	// healthCheck.assertFile hydration is NOT performed in this method.
@@ -2039,6 +2049,9 @@ func mergeComponentRef(base, overlay ComponentRef) ComponentRef {
 	if overlay.HealthCheckSkip {
 		result.HealthCheckSkip = true
 	}
+
+	// InferenceGateway: overlay takes precedence field by field
+	result.InferenceGateway = overlay.InferenceGateway.mergedOver(result.InferenceGateway)
 
 	return result
 }

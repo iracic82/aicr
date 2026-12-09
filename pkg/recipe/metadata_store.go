@@ -847,7 +847,7 @@ func (s *MetadataStore) filterToMaximalLeaves(matches []*RecipeMetadata) []*Reci
 // allowlisted for mixin use (see mixinOverridesSafeForMerge). Every other
 // identity/sourcing field (Chart, Type, Source, Version, Tag, Path,
 // ValuesFile, Patches, Cleanup, ExpectedResources,
-// HealthCheckAsserts) still conflicts unconditionally — this preserves
+// HealthCheckAsserts, InferenceGateway) still conflicts unconditionally — this preserves
 // ADR-005's "no silent chart identity override" mitigation while letting
 // OS-conditional mixins like os-talos contribute namespace +
 // preManifestFiles overrides, and opted-in mixins like
@@ -1622,7 +1622,8 @@ func (s *MetadataStore) evaluateOverlayConstraints(overlay *RecipeMetadata, eval
 // only fields that are unconditionally safe to merge into an existing
 // component (Name, Namespace, ManifestFiles, PreManifestFiles,
 // DependencyRefs). Identity / sourcing fields (Chart, Type, Source, Version,
-// Tag, Path, ValuesFile, Patches, Cleanup, ExpectedResources, HealthCheckAsserts)
+// Tag, Path, ValuesFile, Patches, Cleanup, ExpectedResources, HealthCheckAsserts,
+// InferenceGateway)
 // silently override the chain's chosen chart and so a mixin must NOT set
 // them — see ADR-005's "Silent constraint override" mitigation. Returns the
 // first offending field name so the resolver's error message names the
@@ -1679,6 +1680,8 @@ func mixinComponentRefSafeForMerge(c ComponentRef) (string, bool) {
 		return "healthCheckAsserts", false
 	case c.HealthCheckSkip:
 		return "healthCheckSkip", false
+	case c.InferenceGateway != nil:
+		return "inferenceGateway", false
 	}
 	return "", true
 }

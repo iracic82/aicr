@@ -1571,6 +1571,10 @@ components:
       - agentgateway
     healthCheck:
       assertFile: checks/agentgateway/health-check.yaml
+    inferenceGateway:
+      gatewayClass: agentgateway
+      gateway: inference-gateway
+      dataPlane: service-endpoints
     upgrades:
       file: components/agentgateway/upgrades.yaml
     helm:

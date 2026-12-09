@@ -46,6 +46,31 @@ type InferenceGatewayConfig struct {
 	DataPlane string `json:"dataPlane,omitempty" yaml:"dataPlane,omitempty"`
 }
 
+// mergedOver returns c with each field it leaves empty taken from base. Either
+// may be nil, and the result aliases neither.
+func (c *InferenceGatewayConfig) mergedOver(base *InferenceGatewayConfig) *InferenceGatewayConfig {
+	if c == nil && base == nil {
+		return nil
+	}
+	var merged InferenceGatewayConfig
+	if base != nil {
+		merged = *base
+	}
+	if c == nil {
+		return &merged
+	}
+	if c.GatewayClass != "" {
+		merged.GatewayClass = c.GatewayClass
+	}
+	if c.Gateway != "" {
+		merged.Gateway = c.Gateway
+	}
+	if c.DataPlane != "" {
+		merged.DataPlane = c.DataPlane
+	}
+	return &merged
+}
+
 // InferenceGatewayOverrideKey is the ComponentRef.Overrides key that declared
 // an inference gateway before the registry's inferenceGateway field did. The
 // value is a mapping with the fields of InferenceGatewayConfig, and

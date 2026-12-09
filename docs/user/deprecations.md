@@ -744,6 +744,36 @@ carries the CRD under one of them. See
 [Declaring the inference gateway](../integrator/data-extension.md#declaring-the-inference-gateway)
 for what the check reads and what it cannot see.
 
+### `overrides.inferenceGateway` on a componentRef
+
+**Surface:** recipe and overlay files, CLI, Go SDK ·
+**Deprecated in:** v1.5 · **Removed in:** v2.0.0
+
+A component now declares itself as the recipe's inference gateway with an
+`inferenceGateway` field on its entry in `registry.yaml`. v1.3.0 introduced the
+declaration as the `overrides.inferenceGateway` key on a `componentRef`. An
+override is merged into the component's Helm values, so that key reaches the
+chart, and a chart with a strict values schema rejects it. The registry field
+is never rendered into chart values.
+
+Through v1.x the override still works. Each of its fields replaces the same
+field of the component's `inferenceGateway` declaration, as it replaced
+agentgateway's built-in values before. Recipe resolution and the validators
+warn once per run when a component carries it. From v2.0.0 the key is no
+longer read as a declaration: it is an ordinary chart value, and a component
+that declares its gateway only there is not validated as one. Go SDK callers
+see the warning through `slog`; no identifier is deprecated, so `staticcheck`
+reports nothing.
+
+A recipe saved by an earlier release keeps validating: one that enables
+`agentgateway` carries no declaration and is still validated against
+agentgateway's shipped values.
+
+**What to do.** Move the fields to the component's registry entry, and remove
+the override. To change one field for a single recipe, set `inferenceGateway`
+on that recipe's `componentRef` instead. See
+[Declaring the inference gateway](../integrator/data-extension.md#declaring-the-inference-gateway).
+
 ## Removed
 
 ### Alpha artifact `apiVersion` values

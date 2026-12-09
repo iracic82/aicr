@@ -15,10 +15,15 @@
 package recipe
 
 import (
+	"context"
 	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
+	"aicr.run/pkg/deprecation"
 	"aicr.run/pkg/errors"
 	"aicr.run/pkg/errors/errorstest"
 )
@@ -89,6 +94,190 @@ func TestLoadComponentRegistry_InferenceGateway(t *testing.T) {
 			}
 		})
 	}
+}
+
+func captureDeprecationNotices(t *testing.T) *[]deprecation.Notice {
+	t.Helper()
+	var notices []deprecation.Notice
+	previous := warnDeprecated
+	warnDeprecated = func(n deprecation.Notice) { notices = append(notices, n) }
+	t.Cleanup(func() { warnDeprecated = previous })
+	return &notices
+}
+
+func TestComponentRefApplyRegistryDefaults_InferenceGateway(t *testing.T) {
+	registered := &InferenceGatewayConfig{
+		GatewayClass: "example-class", Gateway: "edge-gateway", DataPlane: InferenceGatewayDataPlaneGatewayAddress,
+	}
+	tests := []struct {
+		name       string
+		registry   *InferenceGatewayConfig
+		ref        ComponentRef
+		want       *InferenceGatewayConfig
+		wantNotice bool
+	}{
+		{name: "neither declares one", ref: ComponentRef{Name: "example"}},
+		{
+			name:     "registry declaration is copied onto the ref",
+			registry: registered,
+			ref:      ComponentRef{Name: "example"},
+			want:     registered,
+		},
+		{
+			name:     "a field the ref sets is kept and the rest are filled in",
+			registry: registered,
+			ref:      ComponentRef{Name: "example", InferenceGateway: &InferenceGatewayConfig{GatewayClass: "other-class"}},
+			want: &InferenceGatewayConfig{
+				GatewayClass: "other-class", Gateway: "edge-gateway", DataPlane: InferenceGatewayDataPlaneGatewayAddress,
+			},
+		},
+		{
+			name: "ref declaration without a registry one",
+			ref:  ComponentRef{Name: "example", InferenceGateway: &InferenceGatewayConfig{GatewayClass: "other-class"}},
+			want: &InferenceGatewayConfig{GatewayClass: "other-class"},
+		},
+		{
+			name:     "the deprecated override warns and is left in place",
+			registry: registered,
+			ref: ComponentRef{Name: "example", Overrides: map[string]any{
+				InferenceGatewayOverrideKey: map[string]any{"gatewayClass": "override-class"},
+			}},
+			want:       registered,
+			wantNotice: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			notices := captureDeprecationNotices(t)
+			config := &ComponentConfig{Name: "example", InferenceGateway: tt.registry}
+			ref := tt.ref
+			ref.ApplyRegistryDefaults(config)
+
+			got := ref.InferenceGateway
+			if (got == nil) != (tt.want == nil) || (got != nil && *got != *tt.want) {
+				t.Errorf("InferenceGateway = %+v, want %+v", got, tt.want)
+			}
+			if got != nil && got == tt.registry {
+				t.Error("ref aliases the registry's declaration")
+			}
+			if tt.wantNotice != (len(*notices) == 1) {
+				t.Fatalf("notices = %+v, want notice = %v", *notices, tt.wantNotice)
+			}
+			if tt.wantNotice {
+				if (*notices)[0] != InferenceGatewayOverrideNotice() {
+					t.Errorf("notice = %+v, want %+v", (*notices)[0], InferenceGatewayOverrideNotice())
+				}
+				if _, kept := ref.Overrides[InferenceGatewayOverrideKey]; !kept {
+					t.Error("the override was removed from the ref")
+				}
+			}
+		})
+	}
+}
+
+// The shipped inference recipes take agentgateway's declaration from its
+// registry entry.
+func TestBuilderHydratesEmbeddedInferenceGateway(t *testing.T) {
+	result, err := NewBuilder().BuildFromCriteria(context.Background(),
+		&Criteria{Service: CriteriaServiceEKS, Intent: CriteriaIntentInference})
+	if err != nil {
+		t.Fatalf("BuildFromCriteria() error = %v", err)
+	}
+	want := InferenceGatewayConfig{
+		GatewayClass: "agentgateway", Gateway: "inference-gateway", DataPlane: InferenceGatewayDataPlaneServiceEndpoints,
+	}
+	for _, ref := range result.ComponentRefs {
+		switch {
+		case ref.Name == "agentgateway":
+			if ref.InferenceGateway == nil || *ref.InferenceGateway != want {
+				t.Errorf("agentgateway InferenceGateway = %+v, want %+v", ref.InferenceGateway, want)
+			}
+			if _, overridden := ref.Overrides[InferenceGatewayOverrideKey]; overridden {
+				t.Errorf("agentgateway overrides = %v, want no declaration among the chart values", ref.Overrides)
+			}
+		case ref.InferenceGateway != nil:
+			t.Errorf("%s InferenceGateway = %+v, want none", ref.Name, ref.InferenceGateway)
+		}
+	}
+	if result.GetComponentRef("agentgateway") == nil {
+		t.Fatal("the recipe has no agentgateway component")
+	}
+}
+
+func TestMergeComponentRef_InferenceGateway(t *testing.T) {
+	base := &InferenceGatewayConfig{GatewayClass: "base-class", Gateway: "base-gateway"}
+	tests := []struct {
+		name    string
+		base    *InferenceGatewayConfig
+		overlay *InferenceGatewayConfig
+		want    *InferenceGatewayConfig
+	}{
+		{name: "neither set"},
+		{name: "base set, overlay unset preserves", base: base, want: base},
+		{
+			name:    "overlay alone",
+			overlay: &InferenceGatewayConfig{GatewayClass: "overlay-class"},
+			want:    &InferenceGatewayConfig{GatewayClass: "overlay-class"},
+		},
+		{
+			name:    "overlay fields win, the rest are kept",
+			base:    base,
+			overlay: &InferenceGatewayConfig{GatewayClass: "overlay-class", DataPlane: InferenceGatewayDataPlaneGatewayAddress},
+			want: &InferenceGatewayConfig{
+				GatewayClass: "overlay-class", Gateway: "base-gateway", DataPlane: InferenceGatewayDataPlaneGatewayAddress,
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var before InferenceGatewayConfig
+			if tt.base != nil {
+				before = *tt.base
+			}
+			got := mergeComponentRef(
+				ComponentRef{Name: "x", InferenceGateway: tt.base},
+				ComponentRef{Name: "x", InferenceGateway: tt.overlay},
+			).InferenceGateway
+			if (got == nil) != (tt.want == nil) || (got != nil && *got != *tt.want) {
+				t.Errorf("InferenceGateway = %+v, want %+v", got, tt.want)
+			}
+			if tt.base != nil && *tt.base != before {
+				t.Errorf("merge changed the base declaration to %+v", *tt.base)
+			}
+		})
+	}
+}
+
+// A mixin may not redeclare the gateway of a component the chain already
+// carries, as with every other identity field.
+func TestMixinComponentRefSafeForMerge_InferenceGateway(t *testing.T) {
+	field, safe := mixinComponentRefSafeForMerge(ComponentRef{
+		Name: "example", InferenceGateway: &InferenceGatewayConfig{GatewayClass: "example-class"},
+	})
+	if safe || field != "inferenceGateway" {
+		t.Errorf("mixinComponentRefSafeForMerge() = (%q, %v), want (inferenceGateway, false)", field, safe)
+	}
+}
+
+// TestInferenceGatewayOverrideNoticeIsDocumented checks the notice's removal
+// release and that its anchor names a heading on docs/user/deprecations.md.
+func TestInferenceGatewayOverrideNoticeIsDocumented(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "docs", "user", "deprecations.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	notice := InferenceGatewayOverrideNotice()
+	if notice.RemovedIn != "v2.0.0" {
+		t.Errorf("removal release = %q, want v2.0.0", notice.RemovedIn)
+	}
+	drop := regexp.MustCompile(`[^a-z0-9 _-]`)
+	for _, line := range strings.Split(string(data), "\n") {
+		heading, ok := strings.CutPrefix(line, "### ")
+		if ok && strings.ReplaceAll(drop.ReplaceAllString(strings.ToLower(heading), ""), " ", "-") == notice.Anchor {
+			return
+		}
+	}
+	t.Errorf("anchor %q names no deprecations.md heading", notice.Anchor)
 }
 
 func TestComponentRegistry_ValidateInferenceGateway(t *testing.T) {
